@@ -114,7 +114,7 @@ public final class DashboardView implements Screen {
     }
 
     private void configureCharts(){
-        warrantyChart.setPrefHeight(260);
+        warrantyChart.setPrefHeight(360);
         warrantyChart.setLegendVisible(true);
 
         claimsChart.setPrefHeight(260);
@@ -126,23 +126,34 @@ public final class DashboardView implements Screen {
     }
 
     private void refreshCharts(int active, int expiringCount){
-       warrantyChart.setData(FXCollections.observableArrayList(
-               new PieChart.Data(OK_SLICE, Math.max(0, active - expiringCount)),
-               new PieChart.Data(EXPIRING_SLICE, expiringCount)
-       ));
-       for (PieChart.Data slice : warrantyChart.getData()){
-           slice.nodeProperty().addListener((obs, oldNode, node) -> styleSlice(node, slice));
-       }
-       spin.playFromStart();
+        List<PieChart.Data> slices = List.of(
+                new PieChart.Data(OK_SLICE, Math.max(0, active - expiringCount)),
+                new PieChart.Data(EXPIRING_SLICE, expiringCount));
+        for (PieChart.Data slice : slices) {
+            slice.nodeProperty().addListener((obs, oldNode, node) -> {
+                if (node != null) {
+                    styleSlice(node, slice);
+                }
+            });
+        }
+        warrantyChart.setData(FXCollections.observableArrayList(slices));
+        spin.playFromStart();
 
-       XYChart.Series<String, Number> series = new XYChart.Series<>();
-       for (Map.Entry<ClaimStatus, Long> entry : reports.claimsByStatus().entrySet()){
-           series.getData().add(new XYChart.Data<>(entry.getKey().getLabel(), entry.getValue()));
-       }
-       for (XYChart.Data<String, Number> bar : series.getData()){
-           bar.nodeProperty().addListener((obs, oldNode, node) -> styleBar(node, bar));
-       }
-       claimsChart.getData().setAll(series);
+        Map<ClaimStatus, Long> claimCounts = reports.claimsByStatus();
+        double totalClaims = claimCounts.values().stream().mapToDouble(Long::doubleValue).sum();
+
+        XYChart.Series<String, Number> series = new XYChart.Series<>();
+        for (Map.Entry<ClaimStatus, Long> entry : claimCounts.entrySet()) {
+            series.getData().add(new XYChart.Data<>(entry.getKey().getLabel(), entry.getValue()));
+        }
+        for (XYChart.Data<String, Number> bar : series.getData()) {
+            bar.nodeProperty().addListener((obs, oldNode, node) -> {
+                if (node != null) {
+                    styleBar(node, bar, totalClaims);
+                }
+            });
+        }
+        claimsChart.getData().setAll(series);
     }
 
     private static VBox chartCard(String title, Node chart){
@@ -163,10 +174,13 @@ public final class DashboardView implements Screen {
         node.setOnMouseClicked(e -> showSlice(slice.getName()));
     }
 
-    private void styleBar(Node node, XYChart.Data<String, Number> bar){
-        Tooltip.install(node, new Tooltip(bar.getXValue() + ": " + bar.getYValue()));
-        node.setOnMouseEntered(e -> { node.setScaleX(1.1); node.setScaleY(1.1);});
-        node.setOnMouseExited(e -> { node.setScaleX(1); node.setScaleY(1);});
+    private void styleBar(Node node, XYChart.Data<String, Number> bar, double totalClaims){
+        long count = bar.getYValue().longValue();
+        long percent = totalClaims == 0 ? 0 : Math.round(count * 100 / totalClaims);
+        Tooltip.install(node, new Tooltip(bar.getXValue() + ": " + count
+                + " reclamaciones (" + percent + "% del total)"));
+        node.setOnMouseEntered(e -> { node.setScaleX(1.1); node.setScaleY(1.1); });
+        node.setOnMouseExited(e -> { node.setScaleX(1); node.setScaleY(1); });
     }
 
     private void showSlice(String name){
@@ -181,13 +195,12 @@ public final class DashboardView implements Screen {
     }
 
     private void buildExpiringTable() {
-        expiringTable.getColumns().add(UiSupport.<Warranty>textColumn("ID garantía", Warranty::getId));
         expiringTable.getColumns().add(UiSupport.<Warranty>textColumn("Producto", w -> w.getProduct().getName()));
-        expiringTable.getColumns().add(UiSupport.<Warranty>textColumn("Serie", w -> w.getProduct().getSerialNumber()));
         expiringTable.getColumns().add(UiSupport.<Warranty>textColumn("Cliente", w -> w.getCustomer().getFullName()));
-        expiringTable.getColumns().add(UiSupport.<Warranty>textColumn("Vence", w -> w.getExpirationDate().toString()));
-        expiringTable.getColumns().add(UiSupport.<Warranty>textColumn("Días",
+        expiringTable.getColumns().add(UiSupport.<Warranty>textColumn("Vence el", w -> w.getExpirationDate().toString()));
+        expiringTable.getColumns().add(UiSupport.<Warranty>textColumn("Días restantes",
                 w -> String.valueOf(w.remainingDays(LocalDate.now()))));
-        expiringTable.setPlaceholder(new Label("No hay garantías por vencer en los próximos 30 días."));
+        expiringTable.setPlaceholder(new Label("No hay garantías en esta lista."));
+
     }
 }
