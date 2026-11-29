@@ -7,6 +7,7 @@ import com.sigatec.service.ReportService;
 import com.sigatec.ui.Screen;
 import com.sigatec.ui.UiSupport;
 import javafx.animation.RotateTransition;
+import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.geometry.Insets;
 import javafx.scene.Cursor;
@@ -42,7 +43,7 @@ public final class DashboardView implements Screen {
     private final TableView<Warranty> expiringTable = new TableView<>();
     private final PieChart warrantyChart = new PieChart();
     private final BarChart<String, Number> claimsChart = new BarChart<>(new CategoryAxis(), new NumberAxis());
-    private final RotateTransition spin = new RotateTransition(Duration.millis(900), warrantyChart);
+    private final Label claimInfo = new Label("Pasa el cursor sobre una barra para ver su detalle.");
     private final Label tableTitle = UiSupport.sectionTitle("Garantias proximas a vencer");
     private List<Warranty> expiringNow = List.of();
     private List<Warranty> noWarningnNow = List.of();
@@ -68,7 +69,9 @@ public final class DashboardView implements Screen {
         }
 
         configureCharts();
-        HBox charts = new HBox(16, chartCard("Garantias por vigencia", warrantyChart), chartCard("Reclamaciones por estado", claimsChart));
+
+        VBox claimsBox = new VBox(8, claimsChart, claimInfo);
+        HBox charts = new HBox(16, chartCard("Garantias por vigencia", warrantyChart), chartCard("Reclamaciones por estado", claimsBox));
 
         buildExpiringTable();
 
@@ -114,15 +117,13 @@ public final class DashboardView implements Screen {
     }
 
     private void configureCharts(){
-        warrantyChart.setPrefHeight(360);
+        warrantyChart.setPrefHeight(420);
         warrantyChart.setLegendVisible(true);
 
-        claimsChart.setPrefHeight(260);
+        claimsChart.setPrefHeight(420);
         claimsChart.setLegendVisible(false);
         ((NumberAxis) claimsChart.getYAxis()).setTickUnit(1);
 
-        spin.setFromAngle(0);
-        spin.setToAngle(360);
     }
 
     private void refreshCharts(int active, int expiringCount){
@@ -137,7 +138,7 @@ public final class DashboardView implements Screen {
             });
         }
         warrantyChart.setData(FXCollections.observableArrayList(slices));
-        spin.playFromStart();
+        Platform.runLater(this::spinPie);
 
         Map<ClaimStatus, Long> claimCounts = reports.claimsByStatus();
         double totalClaims = claimCounts.values().stream().mapToDouble(Long::doubleValue).sum();
@@ -154,6 +155,17 @@ public final class DashboardView implements Screen {
             });
         }
         claimsChart.getData().setAll(series);
+    }
+
+    private void spinPie() {
+        Node content = warrantyChart.lookup(".chart-content");
+        if (content == null) {
+            return;
+        }
+        RotateTransition spin = new RotateTransition(Duration.millis(900), content);
+        spin.setFromAngle(0);
+        spin.setToAngle(360);
+        spin.play();
     }
 
     private static VBox chartCard(String title, Node chart){
@@ -174,13 +186,20 @@ public final class DashboardView implements Screen {
         node.setOnMouseClicked(e -> showSlice(slice.getName()));
     }
 
-    private void styleBar(Node node, XYChart.Data<String, Number> bar, double totalClaims){
+    private void styleBar(Node node, XYChart.Data<String, Number> bar, double totalClaims) {
         long count = bar.getYValue().longValue();
         long percent = totalClaims == 0 ? 0 : Math.round(count * 100 / totalClaims);
-        Tooltip.install(node, new Tooltip(bar.getXValue() + ": " + count
-                + " reclamaciones (" + percent + "% del total)"));
-        node.setOnMouseEntered(e -> { node.setScaleX(1.1); node.setScaleY(1.1); });
-        node.setOnMouseExited(e -> { node.setScaleX(1); node.setScaleY(1); });
+        String info = bar.getXValue() + ": " + count + " reclamaciones (" + percent + "% del total)";
+        node.setOnMouseEntered(e -> {
+            claimInfo.setText(info);
+            node.setScaleX(1.1);
+            node.setScaleY(1.1);
+        });
+        node.setOnMouseExited(e -> {
+            claimInfo.setText("Pasa el cursor sobre una barra para ver su detalle.");
+            node.setScaleX(1);
+            node.setScaleY(1);
+        });
     }
 
     private void showSlice(String name){
