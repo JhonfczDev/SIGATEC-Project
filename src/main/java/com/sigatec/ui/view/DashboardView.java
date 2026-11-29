@@ -9,11 +9,13 @@ import com.sigatec.ui.UiSupport;
 import javafx.animation.RotateTransition;
 import javafx.collections.FXCollections;
 import javafx.geometry.Insets;
+import javafx.scene.Cursor;
 import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.chart.*;
 import javafx.scene.control.Label;
 import javafx.scene.control.TableView;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
@@ -27,6 +29,8 @@ import java.util.Map;
 public final class DashboardView implements Screen {
 
     private static final int EXPIRING_WITHIN_DAYS = 30;
+    private static final String OK_SLICE = "Vigentes sin aviso";
+    private static final String EXPIRING_SLICE = "Vencen en " + EXPIRING_WITHIN_DAYS + " dias";
 
     private final ReportService reports;
     private final ProductService products;
@@ -39,6 +43,9 @@ public final class DashboardView implements Screen {
     private final PieChart warrantyChart = new PieChart();
     private final BarChart<String, Number> claimsChart = new BarChart<>(new CategoryAxis(), new NumberAxis());
     private final RotateTransition spin = new RotateTransition(Duration.millis(900), warrantyChart);
+    private final Label tableTitle = UiSupport.sectionTitle("Garantias proximas a vencer");
+    private List<Warranty> expiringNow = List.of();
+    private List<Warranty> noWarningnNow = List.of();
 
     public DashboardView(ReportService reports, ProductService products) {
         this.reports = reports;
@@ -71,7 +78,7 @@ public final class DashboardView implements Screen {
                 subtitle,
                 kpis,
                 charts,
-                UiSupport.sectionTitle("Garantías próximas a vencer"),
+                tableTitle,
                 expiringTable);
         root.setPadding(new Insets(28, 32, 28, 32));
         VBox.setVgrow(expiringTable, Priority.ALWAYS);
@@ -82,12 +89,18 @@ public final class DashboardView implements Screen {
 
     @Override
     public void refresh() {
-        int active = reports.activeWarranties().size();
+        List<Warranty> activeList = reports.activeWarranties();
+        int active = activeList.size();
         activeValue.setText(String.valueOf(active));
+
         List<Warranty> expiring = reports.warrantiesExpiringWithin(EXPIRING_WITHIN_DAYS);
         expiringValue.setText(String.valueOf(expiring.size()));
         pendingValue.setText(String.valueOf(reports.pendingClaims().size()));
         productsValue.setText(String.valueOf(products.listAll().size()));
+
+        expiringNow = expiring;
+        noWarningnNow = activeList.stream().filter(w -> !expiring.contains(w)).toList();
+        tableTitle.setText("Garantias proximas a vencer");
         expiringTable.getItems().setAll(expiring);
         refreshCharts(active, expiring.size());
     }
@@ -113,18 +126,23 @@ public final class DashboardView implements Screen {
     }
 
     private void refreshCharts(int active, int expiringCount){
-        warrantyChart.setData(FXCollections.observableArrayList(
-                new PieChart.Data("Vigentes sin aviso", Math.max(0, active - expiringCount)),
-                new PieChart.Data("Vencen en " + EXPIRING_WITHIN_DAYS + " días", expiringCount)));
+       warrantyChart.setData(FXCollections.observableArrayList(
+               new PieChart.Data(OK_SLICE, Math.max(0, active - expiringCount)),
+               new PieChart.Data(EXPIRING_SLICE, expiringCount)
+       ));
+       for (PieChart.Data slice : warrantyChart.getData()){
+           slice.nodeProperty().addListener((obs, oldNode, node) -> styleSlice(node, slice));
+       }
+       spin.playFromStart();
 
-        spin.playFromStart();
-
-        XYChart.Series<String, Number> series = new XYChart.Series<>();
-        for (Map.Entry<ClaimStatus, Long> entry : reports.claimsByStatus().entrySet()){
-
-            series.getData().add(new XYChart.Data<>(entry.getKey().getLabel(), entry.getValue()));
-        }
-        claimsChart.getData().setAll(series);
+       XYChart.Series<String, Number> series = new XYChart.Series<>();
+       for (Map.Entry<ClaimStatus, Long> entry : reports.claimsByStatus().entrySet()){
+           series.getData().add(new XYChart.Data<>(entry.getKey().getLabel(), entry.getValue()));
+       }
+       for (XYChart.Data<String, Number> bar : series.getData()){
+           bar.nodeProperty().addListener((obs, oldNode, node) -> styleBar(node, bar));
+       }
+       claimsChart.getData().setAll(series);
     }
 
     private static VBox chartCard(String title, Node chart){
@@ -132,6 +150,34 @@ public final class DashboardView implements Screen {
         HBox.setHgrow(card, Priority.ALWAYS);
 
         return card;
+    }
+
+    private void styleSlice(Node node, PieChart.Data slice){
+        double total = warrantyChart.getData().stream().mapToDouble(PieChart.Data :: getPieValue).sum();
+        long percent = total == 0 ? 0 : Math.round(slice.getPieValue() * 100 / total);
+        Tooltip.install(node, new Tooltip(slice.getName() + ": " + (int) slice.getPieValue() + " garantias (" + percent + "%)"));
+
+        node.setCursor(Cursor.HAND);
+        node.setOnMouseEntered(e -> { node.setScaleX(1.08); node.setScaleY(1.08);});
+        node.setOnMouseExited(e -> { node.setScaleX(1); node.setScaleY(1);});
+        node.setOnMouseClicked(e -> showSlice(slice.getName()));
+    }
+
+    private void styleBar(Node node, XYChart.Data<String, Number> bar){
+        Tooltip.install(node, new Tooltip(bar.getXValue() + ": " + bar.getYValue()));
+        node.setOnMouseEntered(e -> { node.setScaleX(1.1); node.setScaleY(1.1);});
+        node.setOnMouseExited(e -> { node.setScaleX(1); node.setScaleY(1);});
+    }
+
+    private void showSlice(String name){
+        if (EXPIRING_SLICE.equals(name)) {
+            tableTitle.setText(EXPIRING_SLICE + " (" + expiringNow.size() + ") ");
+            expiringTable.getItems().setAll(expiringNow);
+
+        }else {
+            tableTitle.setText(OK_SLICE + " (" + noWarningnNow.size() + ")");
+            expiringTable.getItems().setAll(noWarningnNow);
+        }
     }
 
     private void buildExpiringTable() {
