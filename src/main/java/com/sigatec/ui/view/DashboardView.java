@@ -10,6 +10,7 @@ import javafx.animation.RotateTransition;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.geometry.Insets;
+import javafx.geometry.Pos;
 import javafx.scene.Cursor;
 import javafx.scene.Node;
 import javafx.scene.Parent;
@@ -32,6 +33,19 @@ public final class DashboardView implements Screen {
     private static final int EXPIRING_WITHIN_DAYS = 30;
     private static final String OK_SLICE = "Vigentes sin aviso";
     private static final String EXPIRING_SLICE = "Vencen en " + EXPIRING_WITHIN_DAYS + " dias";
+    private static final Map<ClaimStatus, String> INITIALS = Map.of(
+            ClaimStatus.PENDING, "P",
+            ClaimStatus.IN_REPAIR, "E",
+            ClaimStatus.RESOLVED, "R",
+            ClaimStatus.REJECTED, "Rc"
+    );
+    private static final Map<ClaimStatus, String> BAR_COLORS = Map.of(
+            ClaimStatus.PENDING, "#e3a857",
+            ClaimStatus.IN_REPAIR, "#4a7fb5",
+            ClaimStatus.RESOLVED, "#4ea38a",
+            ClaimStatus.REJECTED, "#d4736f"
+    );
+    private final VBox claimLegend = new VBox(6);
 
     private final ReportService reports;
     private final ProductService products;
@@ -70,7 +84,10 @@ public final class DashboardView implements Screen {
 
         configureCharts();
 
-        VBox claimsBox = new VBox(8, claimsChart, claimInfo);
+        HBox.setHgrow(claimsChart, Priority.ALWAYS);
+        HBox barsRow = new HBox(12, claimsChart, claimLegend);
+        barsRow.setAlignment(Pos.CENTER_LEFT);
+        VBox claimsBox = new VBox(8, barsRow, claimInfo);
         HBox charts = new HBox(16, chartCard("Garantias por vigencia", warrantyChart), chartCard("Reclamaciones por estado", claimsBox));
 
         buildExpiringTable();
@@ -126,7 +143,7 @@ public final class DashboardView implements Screen {
 
     }
 
-    private void refreshCharts(int active, int expiringCount){
+    private void refreshCharts(int active, int expiringCount) {
         List<PieChart.Data> slices = List.of(
                 new PieChart.Data(OK_SLICE, Math.max(0, active - expiringCount)),
                 new PieChart.Data(EXPIRING_SLICE, expiringCount));
@@ -144,15 +161,25 @@ public final class DashboardView implements Screen {
         double totalClaims = claimCounts.values().stream().mapToDouble(Long::doubleValue).sum();
 
         XYChart.Series<String, Number> series = new XYChart.Series<>();
+        claimLegend.getChildren().clear();
         for (Map.Entry<ClaimStatus, Long> entry : claimCounts.entrySet()) {
-            series.getData().add(new XYChart.Data<>(entry.getKey().getLabel(), entry.getValue()));
-        }
-        for (XYChart.Data<String, Number> bar : series.getData()) {
+            ClaimStatus status = entry.getKey();
+            String initial = INITIALS.get(status);
+            String color = BAR_COLORS.get(status);
+            long count = entry.getValue();
+
+            XYChart.Data<String, Number> bar = new XYChart.Data<>(initial, count);
             bar.nodeProperty().addListener((obs, oldNode, node) -> {
                 if (node != null) {
-                    styleBar(node, bar, totalClaims);
+                    node.setStyle("-fx-bar-fill: " + color + ";");
+                    styleBar(node, status.getLabel(), count, totalClaims);
                 }
             });
+            series.getData().add(bar);
+
+            Label item = new Label(initial + " = " + status.getLabel());
+            item.setStyle("-fx-text-fill: " + color + "; -fx-font-weight: bold;");
+            claimLegend.getChildren().add(item);
         }
         claimsChart.getData().setAll(series);
     }
@@ -186,10 +213,9 @@ public final class DashboardView implements Screen {
         node.setOnMouseClicked(e -> showSlice(slice.getName()));
     }
 
-    private void styleBar(Node node, XYChart.Data<String, Number> bar, double totalClaims) {
-        long count = bar.getYValue().longValue();
+    private void styleBar(Node node, String name, long count, double totalClaims) {
         long percent = totalClaims == 0 ? 0 : Math.round(count * 100 / totalClaims);
-        String info = bar.getXValue() + ": " + count + " reclamaciones (" + percent + "% del total)";
+        String info = name + ": " + count + " reclamaciones (" + percent + "% del total)";
         node.setOnMouseEntered(e -> {
             claimInfo.setText(info);
             node.setScaleX(1.1);
