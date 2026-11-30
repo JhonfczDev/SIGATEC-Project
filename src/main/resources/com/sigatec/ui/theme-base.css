@@ -1,0 +1,44 @@
+/*
+ * Styles of the theme switch only. Loaded in BOTH themes, after app.css.
+ * Colors come from looked-up variables, so the icon is dark in the light theme and light in the dark one.
+ */
+
+.theme-bar {
+    -fx-background-color: transparent;
+    -fx-padding: 4 12 0 12;
+}
+
+.theme-toggle {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-background-radius: 20;
+    -fx-border-color: transparent;
+    -fx-padding: 7;
+    -fx-cursor: hand;
+    -fx-focus-color: transparent;
+    -fx-faint-focus-color: transparent;
+}
+
+.theme-toggle:hover {
+    -fx-background-color: rgba(128, 128, 128, 0.18);
+}
+
+.theme-toggle:pressed {
+    -fx-background-color: rgba(128, 128, 128, 0.30);
+}
+
+.theme-toggle .theme-icon {
+    -fx-fill: transparent;
+    -fx-stroke: -fx-text-background-color;
+    -fx-stroke-width: 1.9;
+    -fx-stroke-line-cap: round;
+    -fx-stroke-line-join: round;
+}
+
+.nav-selected,
+.nav-current {
+    -fx-background-color: #1e293b;
+    -fx-text-fill: #ffffff;
+    -fx-font-weight: bold;
+    -fx-border-color: #38bdf8;
+}
